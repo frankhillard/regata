@@ -1,0 +1,181 @@
+html,
+body,
+#map {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font-family: "Segoe UI", system-ui, sans-serif;
+  color: #e7eef0;
+}
+
+#panel {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 1;
+  width: min(320px, calc(100vw - 24px));
+  max-height: calc(100% - 24px);
+  overflow: auto;
+  padding: 14px 14px 12px;
+  border-radius: 12px;
+  background: rgba(12, 28, 36, 0.92);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+
+h1,
+h2 {
+  margin: 0;
+  font-weight: 650;
+}
+
+h1 {
+  font-size: 1.25rem;
+  letter-spacing: 0.04em;
+}
+
+h2 {
+  font-size: 0.95rem;
+  margin-bottom: 8px;
+}
+
+#countdown,
+.course-note,
+#message,
+.meta {
+  color: #9fb2b8;
+  font-size: 0.85rem;
+}
+
+#countdown {
+  margin: 4px 0 0;
+}
+
+.course-note {
+  margin: 10px 0;
+}
+
+#boats {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.boat {
+  display: grid;
+  cursor: pointer;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.boat.selected {
+  border-color: #e3b341;
+}
+
+.boat strong {
+  font-size: 0.95rem;
+}
+
+.boat .meta {
+  grid-column: 1;
+}
+
+.boat .remove {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: center;
+  border: 0;
+  background: transparent;
+  color: #e26d5c;
+  cursor: pointer;
+}
+
+#helm,
+#add-boat {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+  font-size: 0.9rem;
+}
+
+input,
+select,
+button {
+  font: inherit;
+}
+
+input[type="number"],
+select {
+  width: 9rem;
+  padding: 4px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 6px;
+  background: #0c1c24;
+  color: inherit;
+}
+
+input[type="range"] {
+  width: 100%;
+}
+
+.heading-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+button[type="submit"],
+#fit {
+  width: 100%;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #e3b341;
+  color: #1b2428;
+  cursor: pointer;
+}
+
+#fit {
+  background: transparent;
+  color: #e7eef0;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+#message {
+  min-height: 1.2em;
+}
+
+.hint {
+  margin: 8px 0 0;
+  color: #9fb2b8;
+  font-size: 0.8rem;
+}
+
+@media (max-width: 700px) {
+  #panel {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: 46vh;
+    border-radius: 12px 12px 0 0;
+  }
+}

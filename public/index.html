@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Regata</title>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css" />
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body>
+    <div id="map"></div>
+    <aside id="panel">
+      <header>
+        <h1>Regata</h1>
+        <p id="countdown">Next move —</p>
+      </header>
+      <p class="course-note">Cross the line upwind, round the mark, then cross the same line downwind.</p>
+      <section id="boats"></section>
+      <section id="helm"></section>
+      <form id="add-boat">
+        <h2>Add boat</h2>
+        <label>Name <input name="name" required maxlength="40" autocomplete="off" /></label>
+        <label>
+          Polar
+          <select name="polar">
+            <option value="j_70">J/70</option>
+            <option value="j_80">J/80</option>
+            <option value="j_109">J/109</option>
+            <option value="melges_24">Melges 24</option>
+          </select>
+        </label>
+        <label>Heading <input name="heading" type="number" min="0" max="359" step="1" value="0" /></label>
+        <button type="submit">Add boat</button>
+      </form>
+      <p id="message"></p>
+      <button id="fit" type="button">Fit course</button>
+    </aside>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
