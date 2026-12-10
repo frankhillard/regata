@@ -46,6 +46,27 @@ describe("wind cache", () => {
     assert.equal(calls.length, 1);
   });
 
+  it("fetches again when the saved sample is far from the boats", async () => {
+    const path = cachePath();
+    const calls = [];
+    const now = 1_000_000;
+    await getCachedWind({
+      path,
+      latitude: 53.4,
+      longitude: -27.66,
+      now: () => now,
+      fetchImpl: fetchImpl(calls),
+    });
+    await getCachedWind({
+      path,
+      latitude: 46.91,
+      longitude: -2.83,
+      now: () => now,
+      fetchImpl: fetchImpl(calls),
+    });
+    assert.equal(calls.length, 2);
+  });
+
   it("fetches again after three hours", async () => {
     const path = cachePath();
     const calls = [];

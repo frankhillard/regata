@@ -19,6 +19,11 @@ describe("polar tables", () => {
     assert.equal(boatSpeed(polars.melges_24, 52, 12), 6.77);
   });
 
+  it("multiplies the polar speed", () => {
+    assert.equal(boatSpeed(polars.j_70, 52, 8, 3), 5.57 * 3);
+    assert.equal(boatSpeed(polars.j_70, 40, 8, 20), 0);
+  });
+
   it("interpolates between true-wind angles and wind speeds", () => {
     const atSix = (4.92 + 5.1) / 2;
     const atEight = (5.77 + 5.89) / 2;

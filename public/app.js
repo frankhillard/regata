@@ -28,15 +28,19 @@ const POLARS = {
   j_80: "J/80",
   j_109: "J/109",
   melges_24: "Melges 24",
+  first_36_7: "First 36.7",
+  first_40_7: "First 40.7",
+  platu_25: "Platu 25",
 };
 
-const LEGS = ["Pre-start", "To the mark", "To the finish", "Finished"];
+let placement = null;
+let fittedKey = "";
 
 const map = new maplibregl.Map({
   container: "map",
   style: "https://static-assets.open-meteo.com/map-assets/styles/minimal-planet-maps.json",
-  center: [-27.659278, 53.399667],
-  zoom: 11,
+  center: [0, 0],
+  zoom: 2,
   transformRequest(url) {
     return shouldProxy(url) ? { url: proxyUrl(url) } : { url };
   },
@@ -49,7 +53,6 @@ const omUrl = "https://openmeteo.s3.amazonaws.com/data_spatial/ecmwf_ifs/latest.
 let game = null;
 let selectedName = null;
 let mapReady = false;
-let fitted = false;
 const pendingHeadings = new Map();
 const patchTimers = new Map();
 
@@ -107,23 +110,42 @@ function applyServerBoat(boat) {
   else game.boats[index] = boat;
 }
 
+function courseFeatures(course) {
+  if (!course?.start || !Array.isArray(course.ends)) return [];
+  const features = [
+    {
+      type: "Feature",
+      properties: { kind: "start" },
+      geometry: { type: "Point", coordinates: coord(course.start) },
+    },
+  ];
+  if (course.ends.length === 2) {
+    features.push({
+      type: "Feature",
+      properties: { kind: "line" },
+      geometry: { type: "LineString", coordinates: course.ends.map(coord) },
+    });
+  }
+  return features;
+}
+
 function drawCourse() {
-  const { line, windwardMark } = game.course;
-  map.getSource("course").setData({
-    type: "FeatureCollection",
-    features: [
-      {
-        type: "Feature",
-        properties: { kind: "line" },
-        geometry: { type: "LineString", coordinates: line.map(coord) },
-      },
-      {
-        type: "Feature",
-        properties: { kind: "mark" },
-        geometry: { type: "Point", coordinates: coord(windwardMark) },
-      },
-    ],
-  });
+  const features = courseFeatures(game.course);
+  if (placement?.start) {
+    features.push({
+      type: "Feature",
+      properties: { kind: "start" },
+      geometry: { type: "Point", coordinates: coord(placement.start) },
+    });
+  }
+  if (placement?.ends.length === 2) {
+    features.push({
+      type: "Feature",
+      properties: { kind: "line" },
+      geometry: { type: "LineString", coordinates: placement.ends.map(coord) },
+    });
+  }
+  map.getSource("course").setData({ type: "FeatureCollection", features });
 }
 
 function arrowFeatures(boat) {
@@ -163,21 +185,89 @@ function drawBoats() {
   }
 }
 
+function courseMiddle(course) {
+  const [first, second] = course.ends;
+  const finishLat = (first.latitude + second.latitude) / 2;
+  const finishLon = (first.longitude + second.longitude) / 2;
+  return {
+    latitude: (course.start.latitude + finishLat) / 2,
+    longitude: (course.start.longitude + finishLon) / 2,
+  };
+}
+
 function fitCourse() {
+  const course = game.course;
+  if (course?.start && course.ends?.length === 2) {
+    const middle = courseMiddle(course);
+    const points = [course.start, ...course.ends];
+    let latSpan = 0;
+    let lonSpan = 0;
+    for (const point of points) {
+      latSpan = Math.max(latSpan, Math.abs(point.latitude - middle.latitude));
+      lonSpan = Math.max(lonSpan, Math.abs(point.longitude - middle.longitude));
+    }
+    const bounds = new maplibregl.LngLatBounds(
+      [middle.longitude - lonSpan, middle.latitude - latSpan],
+      [middle.longitude + lonSpan, middle.latitude + latSpan],
+    );
+    map.fitBounds(bounds, { padding: { top: 48, right: 48, bottom: 48, left: 360 }, maxZoom: 12.5, duration: 0 });
+    return;
+  }
+  if (game.boats.length === 0) return;
   const bounds = new maplibregl.LngLatBounds();
-  const { line, windwardMark, spawn } = game.course;
-  for (const point of [...line, windwardMark, spawn, ...game.boats]) bounds.extend(coord(point));
+  for (const boat of game.boats) bounds.extend(coord(boat));
   map.fitBounds(bounds, { padding: { top: 48, right: 48, bottom: 48, left: 360 }, maxZoom: 12.5, duration: 0 });
-  fitted = true;
+}
+
+function formatPoint(point) {
+  if (!point) return "—";
+  return `${point.latitude.toFixed(5)}, ${point.longitude.toFixed(5)}`;
 }
 
 function renderCountdown() {
   if (!game) return;
+  const countdown = document.querySelector("#countdown");
+  if (game.course?.status !== "Running") {
+    countdown.textContent = "Paused";
+    return;
+  }
   const remaining = Math.max(0, new Date(game.nextTickAt).getTime() - Date.now());
   const total = Math.ceil(remaining / 1000);
   const minutes = Math.floor(total / 60);
   const seconds = String(total % 60).padStart(2, "0");
-  document.querySelector("#countdown").textContent = `Next move ${minutes}:${seconds}`;
+  countdown.textContent = `Next move ${minutes}:${seconds}`;
+}
+
+function renderCourse() {
+  const panel = document.querySelector("#course-panel");
+  const course = game?.course;
+  panel.innerHTML = "";
+  const title = document.createElement("div");
+  title.className = "course-row";
+  const heading = document.createElement("h2");
+  heading.textContent = course?.name || "No course";
+  const status = document.createElement("span");
+  status.className = "meta";
+  status.textContent = course?.status || "";
+  title.append(heading, status);
+  const running = course?.status === "Running";
+  const run = document.createElement("button");
+  run.id = "run";
+  run.type = "button";
+  run.textContent = running ? "Pause" : "Run";
+  run.disabled = !course;
+  run.addEventListener("click", () => setCourseRunning(!running));
+  panel.append(title, run);
+  const points = document.querySelector("#course-points");
+  if (placement) {
+    points.textContent = `Start ${formatPoint(placement.start)} · Ends ${placement.ends.map(formatPoint).join(" · ") || "—"}`;
+  } else if (course) {
+    points.textContent = `Start ${formatPoint(course.start)} · Finish ${course.ends.map(formatPoint).join(" · ")}`;
+  } else {
+    points.textContent = "";
+  }
+  const addButton = document.querySelector("#add-boat button[type=submit]");
+  if (addButton) addButton.disabled = !course;
 }
 
 function renderBoats() {
@@ -191,7 +281,7 @@ function renderBoats() {
     name.textContent = boat.name;
     const meta = document.createElement("span");
     meta.className = "meta";
-    meta.textContent = `${POLARS[boat.polar] || boat.polar} · ${boat.speed.toFixed(1)} kt · ${LEGS[boat.leg] || boat.status}`;
+    meta.textContent = `${POLARS[boat.polar] || boat.polar} · ${boat.speed.toFixed(1)} kt · ${boat.status === "finished" ? "Finished" : "Sailing"}`;
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "remove";
@@ -252,12 +342,18 @@ function renderHelm() {
 
 function render() {
   renderCountdown();
+  renderCourse();
+  if (!game) return;
   renderBoats();
   renderHelm();
-  if (!mapReady || !game) return;
+  if (!mapReady) return;
   drawCourse();
   drawBoats();
-  if (!fitted) fitCourse();
+  const key = game.course ? JSON.stringify([game.course.start, game.course.ends]) : "";
+  if (key !== fittedKey) {
+    fittedKey = key;
+    if (key) fitCourse();
+  }
 }
 
 function selectBoat(name) {
@@ -316,10 +412,13 @@ async function poll() {
     if (!selectedName || !game.boats.some((boat) => boat.name === selectedName)) {
       selectedName = game.boats[0]?.name ?? null;
     }
+    if (pendingMultiplier == null) showMultiplier(game.speedMultiplier ?? 1);
     const headingInput = document.querySelector("#add-boat [name=heading]");
-    if (headingInput && headingInput.dataset.ready !== "yes") {
-      headingInput.value = String(Math.round(game.course.upwind));
-      headingInput.dataset.ready = "yes";
+    if (headingInput && game.course && headingInput.dataset.touched !== "yes") {
+      const [first, second] = game.course.ends;
+      const midLat = (first.latitude + second.latitude) / 2;
+      const midLon = (first.longitude + second.longitude) / 2;
+      headingInput.value = String(Math.round(normalize(bearing(game.course.start.latitude, game.course.start.longitude, midLat, midLon))));
     }
     setMessage("");
     render();
@@ -373,18 +472,17 @@ function addGameLayers() {
     paint: { "line-color": "#f4e7b2", "line-width": 3 },
   });
   map.addLayer({
-    id: "course-mark",
+    id: "course-start",
     type: "circle",
     source: "course",
-    filter: ["==", ["get", "kind"], "mark"],
+    filter: ["==", ["get", "kind"], "start"],
     paint: {
-      "circle-radius": 7,
-      "circle-color": "#ff7a45",
+      "circle-radius": 6,
+      "circle-color": "#f4e7b2",
       "circle-stroke-color": "#ffffff",
       "circle-stroke-width": 2,
     },
   });
-
   map.addSource("arrows", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
   map.addLayer({
     id: "boat-arrows",
@@ -442,6 +540,13 @@ map.on("load", () => {
     map.getCanvas().style.cursor = "";
   });
   map.on("click", (event) => {
+    if (placement) {
+      const point = { latitude: event.lngLat.lat, longitude: event.lngLat.lng };
+      if (!placement.start) placement.start = point;
+      else if (placement.ends.length < 2) placement.ends.push(point);
+      render();
+      return;
+    }
     if (!map.getLayer("boats")) return;
     const hits = map.queryRenderedFeatures(event.point, { layers: ["boats"] });
     if (hits.length > 0) {
@@ -462,6 +567,96 @@ map.on("load", () => {
 document.querySelector("#fit").addEventListener("click", () => {
   if (game && mapReady) fitCourse();
 });
+
+document.querySelector("#place-points").addEventListener("click", () => {
+  placement = { start: null, ends: [] };
+  render();
+});
+
+document.querySelector("#add-boat [name=heading]").addEventListener("input", (event) => {
+  event.currentTarget.dataset.touched = "yes";
+});
+
+const multiplierInput = document.querySelector("#speed-multiplier");
+let pendingMultiplier = null;
+let multiplierTimer = null;
+
+function showMultiplier(value) {
+  multiplierInput.value = String(value);
+  document.querySelector("#speed-multiplier-value").textContent = `×${value}`;
+}
+
+multiplierInput.addEventListener("input", () => {
+  const value = Number(multiplierInput.value);
+  showMultiplier(value);
+  pendingMultiplier = value;
+  clearTimeout(multiplierTimer);
+  multiplierTimer = setTimeout(() => patchMultiplier(value), 200);
+});
+
+async function patchMultiplier(value) {
+  try {
+    const next = await request("/api/speed", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ speedMultiplier: value }),
+    });
+    if (pendingMultiplier === value) pendingMultiplier = null;
+    for (const boat of next.boats) {
+      if (pendingHeadings.has(boat.name)) boat.heading = pendingHeadings.get(boat.name);
+    }
+    game = next;
+    setMessage("");
+    render();
+  } catch (error) {
+    setMessage(error.message);
+  }
+}
+
+document.querySelector("#new-course").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!placement?.start || placement.ends.length !== 2) {
+    setMessage("Place the start and both finish ends on the map.");
+    return;
+  }
+  const form = event.currentTarget;
+  try {
+    game = await request("/api/course", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: form.name.value, start: placement.start, ends: placement.ends }),
+    });
+    placement = null;
+    form.name.value = "";
+    fittedKey = "";
+    setMessage("");
+    render();
+  } catch (error) {
+    setMessage(error.message);
+  }
+});
+
+document.querySelector("#clean").addEventListener("click", async () => {
+  if (!window.confirm("Delete all boats and the saved wind?")) return;
+  try {
+    game = await request("/api/clean", { method: "POST" });
+    selectedName = null;
+    setMessage("");
+    render();
+  } catch (error) {
+    setMessage(error.message);
+  }
+});
+
+async function setCourseRunning(running) {
+  try {
+    game = await request(running ? "/api/course/run" : "/api/course/pause", { method: "POST" });
+    setMessage("");
+    render();
+  } catch (error) {
+    setMessage(error.message);
+  }
+}
 
 document.querySelector("#add-boat").addEventListener("submit", async (event) => {
   event.preventDefault();

@@ -14,7 +14,20 @@
         <h1>Regata</h1>
         <p id="countdown">Next move —</p>
       </header>
-      <p class="course-note">Cross the line upwind, round the mark, then cross the same line downwind.</p>
+      <section id="speed">
+        <div class="heading-row"><h2>Speed</h2><span id="speed-multiplier-value">×1</span></div>
+        <input id="speed-multiplier" type="range" min="1" max="20" step="1" value="1" />
+      </section>
+      <section id="course-panel"></section>
+      <form id="new-course">
+        <h2>New course</h2>
+        <label>Name <input name="name" required maxlength="40" autocomplete="off" /></label>
+        <button id="place-points" type="button">Place on map</button>
+        <p id="course-points" class="meta"></p>
+        <p class="hint">Click the map for the start, then the two ends of the finish line.</p>
+        <button type="submit">Create course</button>
+      </form>
+      <button id="clean" type="button">Clean</button>
       <section id="boats"></section>
       <section id="helm"></section>
       <form id="add-boat">
@@ -27,6 +40,9 @@
             <option value="j_80">J/80</option>
             <option value="j_109">J/109</option>
             <option value="melges_24">Melges 24</option>
+            <option value="first_36_7">First 36.7</option>
+            <option value="first_40_7">First 40.7</option>
+            <option value="platu_25">Platu 25</option>
           </select>
         </label>
         <label>Heading <input name="heading" type="number" min="0" max="359" step="1" value="0" /></label>

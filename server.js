@@ -1,11 +1,11 @@
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { normalizeHeading } from "./lib/geo.js";
+import { distanceNm, normalizeHeading } from "./lib/geo.js";
 import { loadPolars, POLAR_TYPES } from "./lib/polar.js";
-import { CENTER, layCourse, spawnPoint } from "./lib/race.js";
+import { courseIsRunning, spawnPoint } from "./lib/race.js";
 import { STEP_MS, stepBoat, withWind } from "./lib/simulate.js";
 import { getCachedWind } from "./lib/wind.js";
 
@@ -56,18 +56,26 @@ function publicState() {
   return {
     boats: state.boats,
     course: state.course,
+    speedMultiplier: state.speedMultiplier,
     nextTickAt: new Date(nextTickAt).toISOString(),
     stepMs: STEP_MS,
   };
 }
 
+function readMultiplier(value) {
+  const multiplier = Number(value);
+  if (!Number.isInteger(multiplier) || multiplier < 1 || multiplier > 20) return null;
+  return multiplier;
+}
+
 function loadState() {
   if (!existsSync(STATE_PATH)) return null;
   const parsed = JSON.parse(readFileSync(STATE_PATH, "utf8"));
-  if (!parsed?.course || !Array.isArray(parsed.boats)) {
-    throw new Error("data/state.json is missing course or boats");
+  if (!Array.isArray(parsed?.boats)) {
+    throw new Error("data/state.json is missing boats");
   }
-  return parsed;
+  const course = parsed.course?.status === "Paused" || parsed.course?.status === "Running" ? parsed.course : null;
+  return { course, boats: parsed.boats, speedMultiplier: readMultiplier(parsed.speedMultiplier) ?? 1 };
 }
 
 function saveState() {
@@ -90,25 +98,54 @@ function blankBoat(name, polar, heading, point) {
   };
 }
 
-function currentWind() {
-  return getCachedWind({
-    path: WIND_CACHE_PATH,
-    latitude: CENTER.latitude,
-    longitude: CENTER.longitude,
-  });
+function windPoint() {
+  const sailing = state.boats.filter((boat) => boat.status !== "finished");
+  if (sailing.length > 0) {
+    return {
+      latitude: sailing.reduce((sum, boat) => sum + boat.latitude, 0) / sailing.length,
+      longitude: sailing.reduce((sum, boat) => sum + boat.longitude, 0) / sailing.length,
+    };
+  }
+  if (state.course?.start) return state.course.start;
+  return null;
 }
 
-async function createInitialState() {
-  let wind;
+function traceOpenMeteo(method, target, detail = "") {
+  const started = Date.now();
+  const where = `${target.host}${target.pathname}${target.search}`;
+  const suffix = detail ? ` ${detail}` : "";
+  return {
+    done(status) {
+      console.log(`[open-meteo] ${method} ${where}${suffix} -> ${status} ${Date.now() - started}ms`);
+    },
+    fail(error) {
+      console.log(`[open-meteo] ${method} ${where}${suffix} failed: ${error.message}`);
+    },
+  };
+}
+
+async function fetchOpenMeteo(url, init) {
+  const target = new URL(url);
+  const trace = traceOpenMeteo("GET", target);
   try {
-    wind = await currentWind();
+    const response = await fetch(url, init);
+    trace.done(response.status);
+    return response;
   } catch (error) {
-    console.error("Wind unavailable, laying a north-south course.", error.message);
-    wind = { speed: 10, direction: 0 };
+    trace.fail(error);
+    throw error;
   }
-  const course = layCourse(wind.direction);
-  const boat = withWind(blankBoat("Juno", "j_70", course.upwind, course.spawn), polars.j_70, wind);
-  return { course, boats: [boat] };
+}
+
+function currentWind() {
+  const point = windPoint();
+  if (!point) return null;
+  return getCachedWind({
+    path: WIND_CACHE_PATH,
+    latitude: point.latitude,
+    longitude: point.longitude,
+    fetchImpl: fetchOpenMeteo,
+  });
 }
 
 async function refreshSpeeds() {
@@ -117,16 +154,25 @@ async function refreshSpeeds() {
     wind = await currentWind();
   } catch (error) {
     console.error("Wind cache unavailable.", error.message);
+    return;
   }
+  if (!wind) return;
+  let changed = false;
   state.boats = state.boats.map((boat) => {
-    if (boat.status === "finished") return { ...boat, speed: 0 };
-    if (!wind) return boat;
-    return withWind(boat, polars[boat.polar], wind);
+    if (boat.status === "finished") return boat;
+    if (boat.wind?.speed === wind.speed && boat.wind?.direction === wind.direction) return boat;
+    changed = true;
+    return withWind(boat, polars[boat.polar], wind, state.speedMultiplier);
   });
-  saveState();
+  if (changed) saveState();
+}
+
+function createInitialState() {
+  return { course: null, boats: [], speedMultiplier: 1 };
 }
 
 async function runTick() {
+  if (!courseIsRunning(state.course)) return;
   let wind;
   try {
     wind = await currentWind();
@@ -137,7 +183,7 @@ async function runTick() {
     if (boat.status === "finished") return boat;
     const sample = wind ?? boat.wind;
     if (!sample) return boat;
-    return stepBoat(boat, polars[boat.polar], sample, state.course, STEP_MS);
+    return stepBoat(boat, polars[boat.polar], sample, state.course, STEP_MS, state.speedMultiplier);
   });
   saveState();
 }
@@ -181,14 +227,65 @@ function nameError(name) {
 
 async function sampleBoat(boat) {
   try {
-    return withWind(boat, polars[boat.polar], await currentWind());
+    return withWind(boat, polars[boat.polar], await currentWind(), state.speedMultiplier);
   } catch (error) {
     console.error(`Wind for ${boat.name} failed.`, error.message);
     return boat;
   }
 }
 
+function readPoint(value) {
+  const latitude = Number(value?.latitude);
+  const longitude = Number(value?.longitude);
+  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90) return null;
+  if (!Number.isFinite(longitude) || longitude < -180 || longitude > 180) return null;
+  return { latitude, longitude };
+}
+
+function cleanRegata() {
+  state.boats = [];
+  saveState();
+  if (existsSync(WIND_CACHE_PATH)) unlinkSync(WIND_CACHE_PATH);
+  return { status: 200, body: publicState() };
+}
+
+function createCourse(body) {
+  const error = nameError(body.name);
+  if (error) return { status: 400, body: { error } };
+  const start = readPoint(body.start);
+  const ends = Array.isArray(body.ends) ? body.ends.map(readPoint) : [];
+  if (!start || ends.length !== 2 || ends.some((point) => !point)) {
+    return { status: 400, body: { error: "course needs a start and two finish ends" } };
+  }
+  if (distanceNm(ends[0].latitude, ends[0].longitude, ends[1].latitude, ends[1].longitude) < 0.001) {
+    return { status: 400, body: { error: "finish ends must be distinct" } };
+  }
+  state.course = { name: body.name.trim(), status: "Paused", start, ends };
+  state.boats = state.boats.map((boat, index) => {
+    const point = spawnPoint(state.course, index);
+    const reset = {
+      ...boat,
+      latitude: point.latitude,
+      longitude: point.longitude,
+      leg: 0,
+      status: "prestart",
+      finishedAt: null,
+    };
+    return reset.wind ? withWind(reset, polars[reset.polar], reset.wind, state.speedMultiplier) : { ...reset, speed: 0 };
+  });
+  saveState();
+  return { status: 200, body: publicState() };
+}
+
+function setCourseStatus(status) {
+  if (!state.course) return { status: 400, body: { error: "create a course first" } };
+  state.course = { ...state.course, status };
+  saveState();
+  return { status: 200, body: publicState() };
+}
+
 async function createBoat(body) {
+  if (!state.course) return { status: 400, body: { error: "create a course first" } };
   const error = nameError(body.name);
   if (error) return { status: 400, body: { error } };
   const name = body.name.trim();
@@ -198,7 +295,7 @@ async function createBoat(body) {
   if (!POLAR_TYPES.includes(body.polar)) return { status: 400, body: { error: "unknown polar" } };
   let heading;
   try {
-    heading = normalizeHeading(body.heading ?? state.course.upwind);
+    heading = normalizeHeading(body.heading ?? 0);
   } catch {
     return { status: 400, body: { error: "heading must be a number" } };
   }
@@ -209,7 +306,7 @@ async function createBoat(body) {
   return { status: 201, body: boat };
 }
 
-function updateHeading(name, body) {
+async function updateHeading(name, body) {
   const index = state.boats.findIndex((boat) => boat.name === name);
   if (index === -1) return { status: 404, body: { error: "boat not found" } };
   let heading;
@@ -219,9 +316,29 @@ function updateHeading(name, body) {
     return { status: 400, body: { error: "heading must be a number" } };
   }
   const boat = { ...state.boats[index], heading };
-  state.boats[index] = boat.wind && boat.status !== "finished" ? withWind(boat, polars[boat.polar], boat.wind) : boat;
+  let wind = boat.wind;
+  if (boat.status !== "finished") {
+    try {
+      wind = (await currentWind()) ?? wind;
+    } catch (error) {
+      console.error("Wind cache unavailable.", error.message);
+    }
+  }
+  state.boats[index] = wind && boat.status !== "finished" ? withWind(boat, polars[boat.polar], wind, state.speedMultiplier) : boat;
   saveState();
   return { status: 200, body: state.boats[index] };
+}
+
+function setSpeedMultiplier(body) {
+  const speedMultiplier = readMultiplier(body.speedMultiplier);
+  if (!speedMultiplier) return { status: 400, body: { error: "speed multiplier must be from 1 to 20" } };
+  state.speedMultiplier = speedMultiplier;
+  state.boats = state.boats.map((boat) => {
+    if (boat.status === "finished" || !boat.wind) return boat.status === "finished" ? { ...boat, speed: 0 } : boat;
+    return withWind(boat, polars[boat.polar], boat.wind, speedMultiplier);
+  });
+  saveState();
+  return { status: 200, body: publicState() };
 }
 
 function deleteBoat(name) {
@@ -234,13 +351,46 @@ function deleteBoat(name) {
 
 async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/state") {
+    await enqueue(() => refreshSpeeds());
     sendJson(res, 200, publicState());
+    return;
+  }
+
+  if (req.method === "PATCH" && url.pathname === "/api/speed") {
+    const body = await readJson(req);
+    const result = await enqueue(() => setSpeedMultiplier(body));
+    sendJson(res, result.status, result.body);
     return;
   }
 
   if (req.method === "POST" && url.pathname === "/api/tick") {
     await enqueue(() => runTick());
     sendJson(res, 200, publicState());
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/clean") {
+    const result = await enqueue(() => cleanRegata());
+    sendJson(res, result.status, result.body);
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/course/run") {
+    const result = await enqueue(() => setCourseStatus("Running"));
+    sendJson(res, result.status, result.body);
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/course/pause") {
+    const result = await enqueue(() => setCourseStatus("Paused"));
+    sendJson(res, result.status, result.body);
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/course") {
+    const body = await readJson(req);
+    const result = await enqueue(() => createCourse(body));
+    sendJson(res, result.status, result.body);
     return;
   }
 
@@ -318,10 +468,13 @@ function proxyTarget(url) {
 function proxyUpstream(req, res, target) {
   const headers = { "user-agent": "regata" };
   if (req.headers.range) headers.range = req.headers.range;
+  const method = req.method === "HEAD" ? "HEAD" : "GET";
+  const trace = traceOpenMeteo(method, target, req.headers.range ? `range=${req.headers.range}` : "");
   const upstream = httpsRequest(
     target,
-    { method: req.method === "HEAD" ? "HEAD" : "GET", headers },
+    { method, headers },
     (incoming) => {
+      trace.done(incoming.statusCode || 502);
       const forwarded = {};
       for (const name of ["content-type", "content-length", "content-range", "content-encoding", "accept-ranges", "etag", "last-modified", "cache-control"]) {
         if (incoming.headers[name]) forwarded[name] = incoming.headers[name];
@@ -336,7 +489,7 @@ function proxyUpstream(req, res, target) {
     },
   );
   upstream.on("error", (error) => {
-    console.error("Proxy failed.", error.message);
+    trace.fail(error);
     if (!res.headersSent) sendJson(res, 502, { error: "proxy failed" });
   });
   upstream.end();
@@ -365,8 +518,7 @@ async function main() {
     console.error(`Regata needs Node.js 20 or newer. Current version is ${process.version}.`);
     process.exit(1);
   }
-  state = loadState() ?? (await createInitialState());
-  await refreshSpeeds();
+  state = loadState() ?? createInitialState();
   schedule();
   createServer((req, res) => {
     onRequest(req, res).catch((error) => {

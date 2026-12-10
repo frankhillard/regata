@@ -1,6 +1,8 @@
 # Regata
 
-I want to implement a game with ailing boats. It is a regata where boats moves depending on the wind. Once the boat has a direction the boat gain speed depending on wind (direction and power) and polar diagrams of boat.
+This is a game poc for a sailboat race. I this regata boats moves depending on the wind. Once the boat has a direction the boat gain speed depending on wind (direction and power) and polar diagrams of boat.
+
+The wind is fetch from open-meteo servers
 
 # Launch server
 
@@ -11,10 +13,18 @@ node server.js
 
 Go to http://localhost:3000/
 
+# Launch server within a docker container
+
+```
+docker build -t regata .
+docker run --rm -p 3000:3000 -v regata-data:/app/data regata
+```
+
 # Winds
 
-Display a web page which contains a map displaying winds around point 53°23'58.8"N 27°39'33.4"W
+Display a web page which contains a map displaying winds (taken from open-meteo server)
 The winds are displayed using Weather map layer
+Some wind data are stored and cached, and refreshed ervery 3 hours
 
 # boat
 
@@ -24,7 +34,7 @@ A boat has attributes
 - current speed (in kts)
 - name (a unique string)
 - a current direction
-- polar (j_70, j_80, j_109, melges_24)
+- polar (j_70, j_80, j_109, melges_24, first_36_7, first_40_7, platu_25)
   A boat is considered as a single point in the map.
   Display a boat point at 53°23'58.8"N 27°39'33.4"W
   the boat speed should be displayed as an arrow on boat position.
@@ -33,18 +43,25 @@ The boat next position is computed with a boat polar table and takes only the wi
 
 the polar is selected depending on the polar diagram associated to the boat
 
+The boat position is updated every 15 seconds
+
 ## Polar
+
+polars are taken from https://www.boatpolars.com/boats/melges-24 website.
 
 The polar of a boat is a table that gives the effective speed of a boat depending on the wind incidence with the boat direction. For exemple, for a wind speed of 8 knot and 52 degrees the boat will move at a speed of 6.77
 
 the directory _polars_ contains CSV files of polar diagrams
 
-| type      | polar path                  |
-| --------- | --------------------------- |
-| j_70      | polars/j_70-polars.csv      |
-| j_80      | polars/j_80-polars.csv      |
-| j_109     | polars/j_109-polars.csv     |
-| melges_24 | polars/melges-24-polars.csv |
+| type       | polar path                   |
+| ---------- | ---------------------------- |
+| j_70       | polars/J_70-polars.csv       |
+| j_80       | polars/J_80-polars.csv       |
+| j_109      | polars/J_109-polars.csv      |
+| melges_24  | polars/Melges-24-polars.csv  |
+| first_36_7 | polars/First-36.7-polars.csv |
+| first_40_7 | polars/First-40.7-polars.csv |
+| platu_25   | polars/Platu-25-polars.csv   |
 
 [](polar-example.jpg)
 
@@ -62,7 +79,7 @@ Since the polar diagrams provides boat speed for some specific wind speed (6, 8,
 
 ### Display winds
 
-Display map and winds with `maplibre-gl`. An example is provided in https://github.com/open-meteo/weather-map-layer/blob/main/examples/vector/wind-arrows.html
+Weather map layer uses `maplibre-gl` to display the wind layer.
 
 ### Data are fetch from openmeteo S3
 
@@ -76,6 +93,7 @@ npm install @openmeteo/weather-map-layer
 
 ### Example of Weather map layer
 
+```
 <script type="module">
 	import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.10.0/dist/maplibre-gl.mjs';
 	import * as OMWeatherMapLayer from 'https://unpkg.com/@openmeteo/weather-map-layer@0.3.3/dist/index.mjs'; // x-release-please-version
@@ -103,6 +121,7 @@ npm install @openmeteo/weather-map-layer
 		});
 	});
 </script>
+```
 
 ### Example of MapLibre GL JS
 

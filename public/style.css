@@ -99,11 +99,21 @@ h2 {
   cursor: pointer;
 }
 
+#speed,
+#course-panel,
 #helm,
+#new-course,
 #add-boat {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.course-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
 }
 
 label {
@@ -142,7 +152,10 @@ input[type="range"] {
 }
 
 button[type="submit"],
-#fit {
+#run,
+#fit,
+#clean,
+#place-points {
   width: 100%;
   margin-top: 8px;
   padding: 8px 10px;
@@ -153,10 +166,17 @@ button[type="submit"],
   cursor: pointer;
 }
 
-#fit {
+#fit,
+#clean,
+#place-points {
   background: transparent;
   color: #e7eef0;
   border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
 }
 
 #message {
