@@ -359,6 +359,13 @@ function render() {
 function selectBoat(name) {
   selectedName = name;
   render();
+  const boat = selectedBoat();
+  if (!mapReady || !boat) return;
+  map.easeTo({
+    center: coord(boat),
+    padding: { top: 48, right: 48, bottom: 48, left: 360 },
+    duration: 400,
+  });
 }
 
 function scheduleHeading(name, heading) {
@@ -539,6 +546,79 @@ map.on("load", () => {
   map.on("mouseleave", "boats", () => {
     map.getCanvas().style.cursor = "";
   });
+  const windTip = document.querySelector("#wind-tip");
+  watchWindTip();
+
+  function geometrySample(geometry) {
+    const coordinates = geometry?.coordinates;
+    if (!coordinates) return null;
+    if (geometry.type === "LineString") return coordinates[Math.floor(coordinates.length / 2)];
+    if (geometry.type === "MultiLineString") {
+      const line = coordinates[0];
+      return line ? line[Math.floor(line.length / 2)] : null;
+    }
+    if (geometry.type === "Point") return coordinates;
+    return null;
+  }
+
+  function nearestWindSpeed(point) {
+    if (!map.getLayer("wind-arrows")) return null;
+    const features = map.queryRenderedFeatures({ layers: ["wind-arrows"] });
+    let best = null;
+    let bestDistance = Infinity;
+    for (const feature of features) {
+      const speed = Number(feature.properties?.value);
+      const sample = geometrySample(feature.geometry);
+      if (!Number.isFinite(speed) || !sample) continue;
+      const projected = map.project({ lng: sample[0], lat: sample[1] });
+      const distance = Math.hypot(projected.x - point.x, projected.y - point.y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = speed;
+      }
+    }
+    return best;
+  }
+
+  function hideWindTip() {
+    windTip.hidden = true;
+  }
+
+  function showWindTip(hover) {
+    const speed = nearestWindSpeed(hover);
+    if (speed == null) {
+      hideWindTip();
+      return;
+    }
+    const knots = speed * 1.943844;
+    windTip.textContent = `${knots.toFixed(1)} kt`;
+    windTip.style.left = `${hover.clientX}px`;
+    windTip.style.top = `${hover.clientY}px`;
+    windTip.hidden = false;
+  }
+
+  function watchWindTip() {
+    let windTipTimer = null;
+    let windTipAnchor = null;
+    map.on("mousemove", (event) => {
+      if (windTipAnchor && Math.hypot(event.point.x - windTipAnchor.x, event.point.y - windTipAnchor.y) < 4) return;
+      hideWindTip();
+      clearTimeout(windTipTimer);
+      windTipAnchor = {
+        x: event.point.x,
+        y: event.point.y,
+        clientX: event.originalEvent.clientX,
+        clientY: event.originalEvent.clientY,
+      };
+      windTipTimer = setTimeout(() => showWindTip(windTipAnchor), 2000);
+    });
+    map.on("mouseout", () => {
+      clearTimeout(windTipTimer);
+      windTipAnchor = null;
+      hideWindTip();
+    });
+  }
+
   map.on("click", (event) => {
     if (placement) {
       const point = { latitude: event.lngLat.lat, longitude: event.lngLat.lng };
