@@ -10,6 +10,23 @@ body {
   color: #e7eef0;
 }
 
+#wind-tip {
+  position: fixed;
+  z-index: 2;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 14px));
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(12, 28, 36, 0.94);
+  color: #e7eef0;
+  font-size: 0.85rem;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.28);
+}
+
+#wind-tip[hidden] {
+  display: none;
+}
+
 #panel {
   position: absolute;
   top: 12px;
