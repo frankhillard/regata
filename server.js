@@ -213,6 +213,7 @@ function readPoint(value) {
 
 function cleanRegata() {
   state.boats = [];
+  state.course = null;
   saveState();
   if (existsSync(WIND_CACHE_PATH)) unlinkSync(WIND_CACHE_PATH);
   return { status: 200, body: publicState() };

@@ -52,6 +52,50 @@ h1 {
   letter-spacing: 0.04em;
 }
 
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.title-row h1 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title-actions {
+  display: flex;
+  align-items: flex-start;
+  flex: none;
+  gap: 2px;
+}
+
+.run-column {
+  display: flex;
+  flex-direction: column;
+}
+
+.title-actions #run,
+.title-actions #fit,
+.title-actions #clean {
+  width: 34px;
+  height: 34px;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: #e7eef0;
+  border: 0;
+}
+
+.title-actions #clean {
+  color: #e26d5c;
+}
+
 h2 {
   font-size: 0.95rem;
   margin-bottom: 8px;
@@ -162,20 +206,24 @@ h2 {
 }
 
 #speed,
-#course-panel,
 #helm,
 #new-course,
-#add-boat {
+#add-boat-panel {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
-.course-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 8px;
+#add-boat-panel summary {
+  cursor: pointer;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+#add-boat-panel #add-boat {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 label {

@@ -318,26 +318,23 @@ function renderCountdown() {
   countdown.textContent = `Next move ${minutes}:${seconds}`;
 }
 
+const playIcon = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M4.5 2.8v10.4L13.2 8 4.5 2.8z"/></svg>`;
+const pauseIcon = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3.5 2.5h3.2v11H3.5zm5.8 0h3.2v11H9.3z"/></svg>`;
+
 function renderCourse() {
-  const panel = document.querySelector("#course-panel");
   const course = game?.course;
-  panel.innerHTML = "";
-  const title = document.createElement("div");
-  title.className = "course-row";
-  const heading = document.createElement("h2");
-  heading.textContent = course?.name || "No course";
-  const status = document.createElement("span");
-  status.className = "meta";
-  status.textContent = course?.status || "";
-  title.append(heading, status);
+  const name = document.querySelector("#regata-name");
+  name.textContent = course?.name || "";
+  document.title = course?.name ? `Regata ${course.name}` : "Regata";
   const running = course?.status === "Running";
-  const run = document.createElement("button");
-  run.id = "run";
-  run.type = "button";
-  run.textContent = running ? "Pause" : "Run";
+  const run = document.querySelector("#run");
   run.disabled = !course;
-  run.addEventListener("click", () => setCourseRunning(!running));
-  panel.append(title, run);
+  run.setAttribute("aria-label", running ? "Pause" : "Run");
+  run.innerHTML = running ? pauseIcon : playIcon;
+  const hasCourse = Boolean(course);
+  document.querySelector("#speed").hidden = !hasCourse;
+  document.querySelector("#new-course").hidden = hasCourse;
+  document.querySelector("#fit").disabled = !hasCourse;
   const points = document.querySelector("#course-points");
   if (placement) {
     points.textContent = `Start ${formatPoint(placement.start)} · Ends ${placement.ends.map(formatPoint).join(" · ") || "—"}`;
@@ -911,6 +908,10 @@ map.on("load", () => {
       const point = { latitude: event.lngLat.lat, longitude: event.lngLat.lng };
       if (!placement.start) placement.start = point;
       else if (placement.ends.length < 2) placement.ends.push(point);
+      if (placement.start && placement.ends.length === 2) {
+        submitNewCourse();
+        return;
+      }
       render();
       return;
     }
@@ -980,13 +981,13 @@ async function patchMultiplier(value) {
   }
 }
 
-document.querySelector("#new-course").addEventListener("submit", async (event) => {
-  event.preventDefault();
+async function submitNewCourse() {
   if (!placement?.start || placement.ends.length !== 2) {
     setMessage("Place the start and both finish ends on the map.");
+    render();
     return;
   }
-  const form = event.currentTarget;
+  const form = document.querySelector("#new-course");
   try {
     game = await request("/api/course", {
       method: "POST",
@@ -1000,14 +1001,27 @@ document.querySelector("#new-course").addEventListener("submit", async (event) =
     render();
   } catch (error) {
     setMessage(error.message);
+    render();
   }
+}
+
+document.querySelector("#new-course").addEventListener("submit", (event) => {
+  event.preventDefault();
+  submitNewCourse();
+});
+
+document.querySelector("#run").addEventListener("click", () => {
+  if (!game?.course) return;
+  setCourseRunning(game.course.status !== "Running");
 });
 
 document.querySelector("#clean").addEventListener("click", async () => {
-  if (!window.confirm("Delete all boats and the saved wind?")) return;
+  if (!window.confirm("Delete the course, all boats, and the saved wind?")) return;
   try {
     game = await request("/api/clean", { method: "POST" });
     selectedName = null;
+    placement = null;
+    fittedKey = "";
     setMessage("");
     render();
   } catch (error) {

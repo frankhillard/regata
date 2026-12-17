@@ -12,14 +12,32 @@
     <div id="wind-tip" hidden></div>
     <aside id="panel">
       <header>
-        <h1>Regata</h1>
+        <div class="title-row">
+          <h1>Regata <span id="regata-name"></span></h1>
+          <div class="title-actions">
+            <div class="run-column">
+              <button id="run" type="button" aria-label="Run" disabled>
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M4.5 2.8v10.4L13.2 8 4.5 2.8z" /></svg>
+              </button>
+              <button id="fit" type="button" aria-label="Fit course">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                  <circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.2" />
+                  <ellipse cx="8" cy="8" rx="2.7" ry="6.2" fill="none" stroke="currentColor" stroke-width="1" />
+                  <path d="M2 8h12M3.1 5.1h9.8M3.1 10.9h9.8" fill="none" stroke="currentColor" stroke-width="1" />
+                </svg>
+              </button>
+            </div>
+            <button id="clean" type="button" aria-label="Clean course">
+              <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M3.2 2.4 8 7.2l4.8-4.8 1.2 1.2L9.2 8.4l4.8 4.8-1.2 1.2L8 9.6l-4.8 4.8-1.2-1.2 4.8-4.8-4.8-4.8z" /></svg>
+            </button>
+          </div>
+        </div>
         <p id="countdown">Next move —</p>
       </header>
       <section id="speed">
         <div class="heading-row"><h2>Speed</h2><span id="speed-multiplier-value">×1</span></div>
         <input id="speed-multiplier" type="range" min="1" max="20" step="1" value="1" />
       </section>
-      <section id="course-panel"></section>
       <form id="new-course">
         <h2>New course</h2>
         <label>Name <input name="name" required maxlength="40" autocomplete="off" /></label>
@@ -28,11 +46,9 @@
         <p class="hint">Click the map for the start, then the two ends of the finish line.</p>
         <button type="submit">Create course</button>
       </form>
-      <button id="clean" type="button">Clean</button>
-      <section id="boats"></section>
-      <section id="helm"></section>
-      <form id="add-boat">
-        <h2>Add boat</h2>
+      <details id="add-boat-panel">
+        <summary>Add boat</summary>
+        <form id="add-boat">
         <label>Name <input name="name" required maxlength="40" autocomplete="off" /></label>
         <label>
           Polar
@@ -49,8 +65,10 @@
         <label>Heading <input name="heading" type="number" min="0" max="359" step="1" value="0" /></label>
         <button type="submit">Add boat</button>
       </form>
+      </details>
+      <section id="boats"></section>
+      <section id="helm"></section>
       <p id="message"></p>
-      <button id="fit" type="button">Fit course</button>
     </aside>
     <script type="module" src="/app.js"></script>
   </body>
