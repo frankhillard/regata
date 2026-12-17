@@ -352,18 +352,14 @@ function renderCourse() {
 
 const POLAR_CX = 100;
 const POLAR_CY = 100;
-const POLAR_R = 84;
+const POLAR_R = 78;
+const POLAR_SPEED_MAX = 15;
+const POLAR_SPEEDS = [3, 6, 9, 12, 15];
+const POLAR_ANGLES = [0, 45, 90, 135, 180, -135, -90, -45];
+const POLAR_COLORS = ["#8ecae6", "#4ea8de", "#7ee0da", "#90be6d", "#f9c74f", "#f8961e", "#e85d4c"];
 
 function svgEl(name) {
   return document.createElementNS("http://www.w3.org/2000/svg", name);
-}
-
-function polarMax(table) {
-  let max = 0;
-  for (const row of table.rows) {
-    for (const speed of row.speeds) max = Math.max(max, speed);
-  }
-  return max || 1;
 }
 
 function polarXY(angleDeg, radius) {
@@ -371,21 +367,98 @@ function polarXY(angleDeg, radius) {
   return [POLAR_CX + radius * Math.sin(rad), POLAR_CY - radius * Math.cos(rad)];
 }
 
+function polarRadius(speedKt) {
+  return (speedKt / POLAR_SPEED_MAX) * POLAR_R;
+}
+
+function polarFrame(svg) {
+  const frame = svgEl("g");
+  frame.setAttribute("class", "polar-frame");
+  const outer = polarRadius(POLAR_SPEED_MAX);
+  for (const speed of POLAR_SPEEDS) {
+    const circle = svgEl("circle");
+    circle.setAttribute("cx", String(POLAR_CX));
+    circle.setAttribute("cy", String(POLAR_CY));
+    circle.setAttribute("r", polarRadius(speed).toFixed(2));
+    frame.appendChild(circle);
+    const [x, y] = polarXY(0, polarRadius(speed));
+    const speedLabel = svgEl("text");
+    speedLabel.setAttribute("x", (x + 3).toFixed(1));
+    speedLabel.setAttribute("y", (y + 1).toFixed(1));
+    speedLabel.textContent = String(speed);
+    frame.appendChild(speedLabel);
+  }
+  for (const angle of POLAR_ANGLES) {
+    const [x, y] = polarXY(angle, outer);
+    const line = svgEl("line");
+    line.setAttribute("x1", String(POLAR_CX));
+    line.setAttribute("y1", String(POLAR_CY));
+    line.setAttribute("x2", x.toFixed(2));
+    line.setAttribute("y2", y.toFixed(2));
+    frame.appendChild(line);
+    const [lx, ly] = polarXY(angle, outer + 10);
+    const angleLabel = svgEl("text");
+    angleLabel.setAttribute("x", lx.toFixed(1));
+    angleLabel.setAttribute("y", ly.toFixed(1));
+    angleLabel.setAttribute("text-anchor", angle > 0 && angle < 180 ? "start" : angle < 0 ? "end" : "middle");
+    angleLabel.textContent = String(angle);
+    frame.appendChild(angleLabel);
+  }
+  svg.appendChild(frame);
+}
+
 function signedWindAngle(heading, windFrom) {
   const diff = (((windFrom - heading) % 360) + 360) % 360;
   return diff > 180 ? diff - 360 : diff;
 }
 
-function curvePath(table, windIndex, maxSpeed) {
+function curvePath(table, windIndex) {
+  return curveFromSpeeds(table.rows.map((row) => ({ twa: row.twa, speed: row.speeds[windIndex] })));
+}
+
+function speedOnRow(table, row, windSpeed) {
+  const winds = table.winds;
+  if (!(windSpeed > 0)) return 0;
+  if (windSpeed < winds[0]) return row.speeds[0] * (windSpeed / winds[0]);
+  if (windSpeed >= winds[winds.length - 1]) return row.speeds[winds.length - 1];
+  let index = 0;
+  while (index < winds.length - 1 && windSpeed > winds[index + 1]) index += 1;
+  const span = winds[index + 1] - winds[index];
+  const t = (windSpeed - winds[index]) / span;
+  return row.speeds[index] + (row.speeds[index + 1] - row.speeds[index]) * t;
+}
+
+function interpolatedSpeed(table, twa, windSpeed) {
+  const rows = table.rows;
+  if (!(windSpeed > 0) || twa < rows[0].twa) return 0;
+  if (twa >= rows[rows.length - 1].twa) return speedOnRow(table, rows[rows.length - 1], windSpeed);
+  for (let i = 0; i < rows.length - 1; i += 1) {
+    const left = rows[i];
+    const right = rows[i + 1];
+    if (twa < left.twa || twa > right.twa) continue;
+    const t = (twa - left.twa) / (right.twa - left.twa);
+    return speedOnRow(table, left, windSpeed) * (1 - t) + speedOnRow(table, right, windSpeed) * t;
+  }
+  return 0;
+}
+
+function curveFromSpeeds(samples) {
   const port = [];
   const starboard = [];
-  for (const row of table.rows) {
-    const radius = (row.speeds[windIndex] / maxSpeed) * POLAR_R;
-    port.push(polarXY(-row.twa, radius));
-    starboard.push(polarXY(row.twa, radius));
+  for (const sample of samples) {
+    const radius = polarRadius(sample.speed);
+    port.push(polarXY(-sample.twa, radius));
+    starboard.push(polarXY(sample.twa, radius));
   }
   const subpath = (points) => points.map((point, index) => `${index === 0 ? "M" : "L"}${point[0].toFixed(1)} ${point[1].toFixed(1)}`).join(" ");
   return `${subpath(port.reverse())} ${subpath(starboard)}`;
+}
+
+function liveCurvePath(table, windSpeed) {
+  const samples = table.rows.map((row) => ({ twa: row.twa, speed: speedOnRow(table, row, windSpeed) }));
+  const last = samples[samples.length - 1];
+  samples.push({ twa: 180, speed: last.speed });
+  return curveFromSpeeds(samples);
 }
 
 function drawWindArrow(boat) {
@@ -394,7 +467,11 @@ function drawWindArrow(boat) {
   group.replaceChildren();
   if (!boat?.wind) return;
   const angle = signedWindAngle(boat.heading, boat.wind.direction);
-  const [x1, y1] = polarXY(angle, 36);
+  const table = polarTables[boat.polar];
+  const twa = Math.abs(angle);
+  const targetSpeed = table ? interpolatedSpeed(table, twa, boat.wind.speed) : 0;
+  const tail = Math.min(POLAR_R, Math.max(52, polarRadius(targetSpeed) + 10));
+  const [x1, y1] = polarXY(angle, tail);
   const [x2, y2] = polarXY(angle, 10);
   const rad = (angle * Math.PI) / 180;
   const px = Math.cos(rad) * 5;
@@ -414,30 +491,64 @@ function drawWindArrow(boat) {
   );
   head.setAttribute("fill", "#f4e7b2");
   group.append(line, head);
+  if (!table || targetSpeed <= 0) return;
+  const [mx, my] = polarXY(angle, polarRadius(targetSpeed));
+  const mark = svgEl("circle");
+  mark.setAttribute("cx", mx.toFixed(1));
+  mark.setAttribute("cy", my.toFixed(1));
+  mark.setAttribute("r", "3.2");
+  mark.setAttribute("fill", "#f4e7b2");
+  mark.setAttribute("stroke", "#1c2a30");
+  mark.setAttribute("stroke-width", "1");
+  group.appendChild(mark);
 }
 
 function polarDiagram(boat) {
   const svg = svgEl("svg");
   svg.setAttribute("class", "polar");
   svg.setAttribute("viewBox", "0 0 200 200");
+  polarFrame(svg);
   const table = polarTables[boat.polar];
   if (table) {
-    const maxSpeed = polarMax(table);
     table.winds.forEach((_, index) => {
       const path = svgEl("path");
-      path.setAttribute("d", curvePath(table, index, maxSpeed));
+      path.setAttribute("d", curvePath(table, index));
       path.setAttribute("fill", "none");
-      path.setAttribute("stroke", "#7ee0da");
-      path.setAttribute("stroke-width", "1.4");
+      path.setAttribute("stroke", POLAR_COLORS[index % POLAR_COLORS.length]);
+      path.setAttribute("stroke-width", "1.6");
       path.setAttribute("stroke-linejoin", "round");
-      path.setAttribute("opacity", String(0.35 + (index / Math.max(table.winds.length - 1, 1)) * 0.65));
       svg.appendChild(path);
     });
+    if (boat.wind) {
+      const live = svgEl("path");
+      live.setAttribute("class", "polar-live");
+      live.setAttribute("d", liveCurvePath(table, boat.wind.speed));
+      live.setAttribute("fill", "none");
+      live.setAttribute("stroke", "#f7f7f7");
+      live.setAttribute("stroke-width", "2.2");
+      live.setAttribute("stroke-linejoin", "round");
+      svg.appendChild(live);
+    }
   }
   const wind = svgEl("g");
   wind.setAttribute("class", "polar-wind");
   svg.appendChild(wind);
-  return svg;
+  const wrap = document.createElement("div");
+  wrap.className = "polar-wrap";
+  wrap.appendChild(svg);
+  if (table) {
+    const legend = document.createElement("div");
+    legend.className = "polar-legend";
+    table.winds.forEach((speed, index) => {
+      const item = document.createElement("span");
+      const swatch = document.createElement("i");
+      swatch.style.background = POLAR_COLORS[index % POLAR_COLORS.length];
+      item.append(swatch, document.createTextNode(String(speed)));
+      legend.appendChild(item);
+    });
+    wrap.appendChild(legend);
+  }
+  return wrap;
 }
 
 function renderBoats() {
