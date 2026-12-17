@@ -33,6 +33,7 @@ const POLARS = {
   platu_25: "Platu 25",
 };
 
+let polarTables = {};
 let placement = null;
 let fittedKey = "";
 
@@ -47,6 +48,85 @@ const map = new maplibregl.Map({
 });
 
 map.addControl(new maplibregl.NavigationControl(), "top-right");
+
+const KT_PER_MS = 1.943844;
+
+function arrowGeometryPoint(geometry) {
+  const coordinates = geometry?.coordinates;
+  if (!coordinates) return null;
+  if (geometry.type === "LineString") return coordinates[Math.floor(coordinates.length / 2)];
+  if (geometry.type === "MultiLineString") {
+    const line = coordinates[0];
+    return line ? line[Math.floor(line.length / 2)] : null;
+  }
+  return null;
+}
+
+function mapWindAt(boat) {
+  if (!map.getLayer("wind-arrows")) return null;
+  const origin = map.project(coord(boat));
+  const pad = 140;
+  const features = map.queryRenderedFeatures(
+    [
+      [origin.x - pad, origin.y - pad],
+      [origin.x + pad, origin.y + pad],
+    ],
+    { layers: ["wind-arrows"] },
+  );
+  let best = null;
+  let bestDistance = Infinity;
+  for (const feature of features) {
+    const sample = arrowGeometryPoint(feature.geometry);
+    const direction = Number(feature.properties?.direction);
+    const speed = Number(feature.properties?.value);
+    if (!sample || !Number.isFinite(direction) || !Number.isFinite(speed)) continue;
+    const projected = map.project({ lng: sample[0], lat: sample[1] });
+    const distance = Math.hypot(projected.x - origin.x, projected.y - origin.y);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = { speed, direction };
+    }
+  }
+  if (!best) return null;
+  const blowingTo = ((best.direction * 180) / Math.PI + 360) % 360;
+  return { speed: best.speed * KT_PER_MS, direction: (blowingTo + 180) % 360 };
+}
+
+async function sendMapWind(name, wind) {
+  const boat = await request(`/api/boats/${encodeURIComponent(name)}/wind`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(wind),
+  });
+  if (!game) return;
+  const index = game.boats.findIndex((item) => item.name === name);
+  if (index === -1) return;
+  if (pendingHeadings.has(name)) boat.heading = pendingHeadings.get(name);
+  game.boats[index] = boat;
+  render();
+}
+
+let publishingWind = false;
+
+function publishMapWind() {
+  if (!mapReady || !game || publishingWind) return;
+  const jobs = [];
+  for (const boat of game.boats) {
+    if (boat.status === "finished") continue;
+    const wind = mapWindAt(boat);
+    if (!wind) continue;
+    const delta = boat.wind ? Math.abs(signedWindAngle(boat.wind.direction, wind.direction)) : 180;
+    if (boat.wind && delta < 4 && Math.abs(boat.wind.speed - wind.speed) < 0.8) continue;
+    jobs.push(sendMapWind(boat.name, wind));
+  }
+  if (jobs.length === 0) return;
+  publishingWind = true;
+  Promise.all(jobs)
+    .catch((error) => setMessage(error.message))
+    .finally(() => {
+      publishingWind = false;
+    });
+}
 
 const omUrl = "https://openmeteo.s3.amazonaws.com/data_spatial/ecmwf_ifs/latest.json?time_step=current_time_1H&variable=wind_u_component_10m";
 
@@ -270,6 +350,96 @@ function renderCourse() {
   if (addButton) addButton.disabled = !course;
 }
 
+const POLAR_CX = 100;
+const POLAR_CY = 100;
+const POLAR_R = 84;
+
+function svgEl(name) {
+  return document.createElementNS("http://www.w3.org/2000/svg", name);
+}
+
+function polarMax(table) {
+  let max = 0;
+  for (const row of table.rows) {
+    for (const speed of row.speeds) max = Math.max(max, speed);
+  }
+  return max || 1;
+}
+
+function polarXY(angleDeg, radius) {
+  const rad = (angleDeg * Math.PI) / 180;
+  return [POLAR_CX + radius * Math.sin(rad), POLAR_CY - radius * Math.cos(rad)];
+}
+
+function signedWindAngle(heading, windFrom) {
+  const diff = (((windFrom - heading) % 360) + 360) % 360;
+  return diff > 180 ? diff - 360 : diff;
+}
+
+function curvePath(table, windIndex, maxSpeed) {
+  const port = [];
+  const starboard = [];
+  for (const row of table.rows) {
+    const radius = (row.speeds[windIndex] / maxSpeed) * POLAR_R;
+    port.push(polarXY(-row.twa, radius));
+    starboard.push(polarXY(row.twa, radius));
+  }
+  const subpath = (points) => points.map((point, index) => `${index === 0 ? "M" : "L"}${point[0].toFixed(1)} ${point[1].toFixed(1)}`).join(" ");
+  return `${subpath(port.reverse())} ${subpath(starboard)}`;
+}
+
+function drawWindArrow(boat) {
+  const group = document.querySelector("#boats .selected .polar-wind");
+  if (!group) return;
+  group.replaceChildren();
+  if (!boat?.wind) return;
+  const angle = signedWindAngle(boat.heading, boat.wind.direction);
+  const [x1, y1] = polarXY(angle, 36);
+  const [x2, y2] = polarXY(angle, 10);
+  const rad = (angle * Math.PI) / 180;
+  const px = Math.cos(rad) * 5;
+  const py = Math.sin(rad) * 5;
+  const line = svgEl("line");
+  line.setAttribute("x1", x1.toFixed(1));
+  line.setAttribute("y1", y1.toFixed(1));
+  line.setAttribute("x2", x2.toFixed(1));
+  line.setAttribute("y2", y2.toFixed(1));
+  line.setAttribute("stroke", "#f4e7b2");
+  line.setAttribute("stroke-width", "2");
+  line.setAttribute("stroke-linecap", "round");
+  const head = svgEl("polygon");
+  head.setAttribute(
+    "points",
+    `${POLAR_CX},${POLAR_CY} ${(x2 + px).toFixed(1)},${(y2 + py).toFixed(1)} ${(x2 - px).toFixed(1)},${(y2 - py).toFixed(1)}`,
+  );
+  head.setAttribute("fill", "#f4e7b2");
+  group.append(line, head);
+}
+
+function polarDiagram(boat) {
+  const svg = svgEl("svg");
+  svg.setAttribute("class", "polar");
+  svg.setAttribute("viewBox", "0 0 200 200");
+  const table = polarTables[boat.polar];
+  if (table) {
+    const maxSpeed = polarMax(table);
+    table.winds.forEach((_, index) => {
+      const path = svgEl("path");
+      path.setAttribute("d", curvePath(table, index, maxSpeed));
+      path.setAttribute("fill", "none");
+      path.setAttribute("stroke", "#7ee0da");
+      path.setAttribute("stroke-width", "1.4");
+      path.setAttribute("stroke-linejoin", "round");
+      path.setAttribute("opacity", String(0.35 + (index / Math.max(table.winds.length - 1, 1)) * 0.65));
+      svg.appendChild(path);
+    });
+  }
+  const wind = svgEl("g");
+  wind.setAttribute("class", "polar-wind");
+  svg.appendChild(wind);
+  return svg;
+}
+
 function renderBoats() {
   const list = document.querySelector("#boats");
   list.innerHTML = "";
@@ -292,8 +462,11 @@ function renderBoats() {
     });
     row.addEventListener("click", () => selectBoat(boat.name));
     row.append(name, meta, remove);
+    if (boat.name === selectedName) row.appendChild(polarDiagram(boat));
     list.appendChild(row);
   }
+  const selected = selectedBoat();
+  if (selected) drawWindArrow(selected);
 }
 
 function renderHelm() {
@@ -324,6 +497,7 @@ function renderHelm() {
       if (!current) return;
       current.heading = heading;
       pendingHeadings.set(current.name, heading);
+      drawWindArrow(current);
       if (mapReady) drawBoats();
       scheduleHeading(current.name, heading);
     });
@@ -354,6 +528,7 @@ function render() {
     fittedKey = key;
     if (key) fitCourse();
   }
+  publishMapWind();
 }
 
 function selectBoat(name) {
@@ -540,6 +715,7 @@ map.on("load", () => {
   }
   addGameLayers();
   mapReady = true;
+  map.on("idle", publishMapWind);
   map.on("mouseenter", "boats", () => {
     map.getCanvas().style.cursor = "pointer";
   });
@@ -762,6 +938,11 @@ document.querySelector("#add-boat").addEventListener("submit", async (event) => 
   }
 });
 
+try {
+  polarTables = await request("/api/polars");
+} catch (error) {
+  setMessage(error.message);
+}
 await poll();
 setInterval(renderCountdown, 1000);
 setInterval(poll, 5000);

@@ -121,6 +121,58 @@ describe("wind cache", () => {
     assert.deepEqual(local, { speed: 5.9, direction: 186 });
   });
 
+  it("fetches again when the saved sample is under a mile from the boat", async () => {
+    const path = cachePath();
+    let calls = 0;
+    const now = 1_000_000;
+    const fetchImpl = async () => {
+      calls += 1;
+      const direction = calls === 1 ? 174 : 234;
+      return {
+        ok: true,
+        async json() {
+          return { current: { wind_speed_10m: 10, wind_direction_10m: direction } };
+        },
+      };
+    };
+    await getCachedWind({
+      path,
+      latitude: 43.19,
+      longitude: -9.32,
+      now: () => now,
+      fetchImpl,
+    });
+    const local = await getCachedWind({
+      path,
+      latitude: 43.19 + 0.8 / 60,
+      longitude: -9.32,
+      now: () => now,
+      fetchImpl,
+    });
+    assert.equal(calls, 2);
+    assert.deepEqual(local, { speed: 10, direction: 234 });
+  });
+
+  it("reuses the closest sample taken at the boat", async () => {
+    const path = cachePath();
+    let calls = 0;
+    const now = 1_000_000;
+    const fetchImpl = async () => {
+      calls += 1;
+      return {
+        ok: true,
+        async json() {
+          return { current: { wind_speed_10m: 10, wind_direction_10m: calls === 1 ? 174 : 234 } };
+        },
+      };
+    };
+    await getCachedWind({ path, latitude: 43, longitude: -9, now: () => now, fetchImpl });
+    await getCachedWind({ path, latitude: 43 + 0.25 / 60, longitude: -9, now: () => now, fetchImpl });
+    const local = await getCachedWind({ path, latitude: 43 + 0.15 / 60, longitude: -9, now: () => now, fetchImpl });
+    assert.equal(calls, 2);
+    assert.deepEqual(local, { speed: 10, direction: 234 });
+  });
+
   it("fetches again after three hours", async () => {
     const path = cachePath();
     const calls = [];
