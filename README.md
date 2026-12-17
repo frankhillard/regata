@@ -1,5 +1,5 @@
 # Regata
-
+![](regata.png)
 This is a game poc for a sailboat race. I this regata boats moves depending on the wind. Once the boat has a direction the boat gain speed depending on wind (direction and power) and polar diagrams of boat.
 
 The wind is fetch from open-meteo servers
@@ -63,7 +63,7 @@ the directory _polars_ contains CSV files of polar diagrams
 | first_40_7 | polars/First-40.7-polars.csv |
 | platu_25   | polars/Platu-25-polars.csv   |
 
-[](polar-example.jpg)
+![](polar-example.jpg)
 
 the angle between the boat direction and the wind direction is called the true wind angle.
 The speed of the boat is given by the wind speed and is true wind angle
