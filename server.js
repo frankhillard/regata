@@ -98,18 +98,6 @@ function blankBoat(name, polar, heading, point) {
   };
 }
 
-function windPoint() {
-  const sailing = state.boats.filter((boat) => boat.status !== "finished");
-  if (sailing.length > 0) {
-    return {
-      latitude: sailing.reduce((sum, boat) => sum + boat.latitude, 0) / sailing.length,
-      longitude: sailing.reduce((sum, boat) => sum + boat.longitude, 0) / sailing.length,
-    };
-  }
-  if (state.course?.start) return state.course.start;
-  return null;
-}
-
 function traceOpenMeteo(method, target, detail = "") {
   const started = Date.now();
   const where = `${target.host}${target.pathname}${target.search}`;
@@ -137,33 +125,39 @@ async function fetchOpenMeteo(url, init) {
   }
 }
 
-function currentWind() {
-  const point = windPoint();
-  if (!point) return null;
+function windAt(latitude, longitude) {
   return getCachedWind({
     path: WIND_CACHE_PATH,
-    latitude: point.latitude,
-    longitude: point.longitude,
+    latitude,
+    longitude,
     fetchImpl: fetchOpenMeteo,
   });
 }
 
 async function refreshSpeeds() {
-  let wind;
-  try {
-    wind = await currentWind();
-  } catch (error) {
-    console.error("Wind cache unavailable.", error.message);
-    return;
-  }
-  if (!wind) return;
   let changed = false;
-  state.boats = state.boats.map((boat) => {
-    if (boat.status === "finished") return boat;
-    if (boat.wind?.speed === wind.speed && boat.wind?.direction === wind.direction) return boat;
+  const next = [];
+  for (const boat of state.boats) {
+    if (boat.status === "finished") {
+      next.push(boat);
+      continue;
+    }
+    let wind;
+    try {
+      wind = await windAt(boat.latitude, boat.longitude);
+    } catch (error) {
+      console.error("Wind cache unavailable.", error.message);
+      next.push(boat);
+      continue;
+    }
+    if (boat.wind?.speed === wind.speed && boat.wind?.direction === wind.direction) {
+      next.push(boat);
+      continue;
+    }
     changed = true;
-    return withWind(boat, polars[boat.polar], wind, state.speedMultiplier);
-  });
+    next.push(withWind(boat, polars[boat.polar], wind, state.speedMultiplier));
+  }
+  state.boats = next;
   if (changed) saveState();
 }
 
@@ -173,18 +167,25 @@ function createInitialState() {
 
 async function runTick() {
   if (!courseIsRunning(state.course)) return;
-  let wind;
-  try {
-    wind = await currentWind();
-  } catch (error) {
-    console.error("Wind cache unavailable.", error.message);
+  const next = [];
+  for (const boat of state.boats) {
+    if (boat.status === "finished") {
+      next.push(boat);
+      continue;
+    }
+    let wind = boat.wind;
+    try {
+      wind = (await windAt(boat.latitude, boat.longitude)) ?? wind;
+    } catch (error) {
+      console.error("Wind cache unavailable.", error.message);
+    }
+    if (!wind) {
+      next.push(boat);
+      continue;
+    }
+    next.push(stepBoat(boat, polars[boat.polar], wind, state.course, STEP_MS, state.speedMultiplier));
   }
-  state.boats = state.boats.map((boat) => {
-    if (boat.status === "finished") return boat;
-    const sample = wind ?? boat.wind;
-    if (!sample) return boat;
-    return stepBoat(boat, polars[boat.polar], sample, state.course, STEP_MS, state.speedMultiplier);
-  });
+  state.boats = next;
   saveState();
 }
 
@@ -227,7 +228,7 @@ function nameError(name) {
 
 async function sampleBoat(boat) {
   try {
-    return withWind(boat, polars[boat.polar], await currentWind(), state.speedMultiplier);
+    return withWind(boat, polars[boat.polar], await windAt(boat.latitude, boat.longitude), state.speedMultiplier);
   } catch (error) {
     console.error(`Wind for ${boat.name} failed.`, error.message);
     return boat;
@@ -319,7 +320,7 @@ async function updateHeading(name, body) {
   let wind = boat.wind;
   if (boat.status !== "finished") {
     try {
-      wind = (await currentWind()) ?? wind;
+      wind = (await windAt(boat.latitude, boat.longitude)) ?? wind;
     } catch (error) {
       console.error("Wind cache unavailable.", error.message);
     }
