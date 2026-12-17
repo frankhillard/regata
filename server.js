@@ -134,33 +134,6 @@ function windAt(latitude, longitude) {
   });
 }
 
-async function refreshSpeeds() {
-  let changed = false;
-  const next = [];
-  for (const boat of state.boats) {
-    if (boat.status === "finished") {
-      next.push(boat);
-      continue;
-    }
-    let wind;
-    try {
-      wind = await windAt(boat.latitude, boat.longitude);
-    } catch (error) {
-      console.error("Wind cache unavailable.", error.message);
-      next.push(boat);
-      continue;
-    }
-    if (boat.wind?.speed === wind.speed && boat.wind?.direction === wind.direction) {
-      next.push(boat);
-      continue;
-    }
-    changed = true;
-    next.push(withWind(boat, polars[boat.polar], wind, state.speedMultiplier));
-  }
-  state.boats = next;
-  if (changed) saveState();
-}
-
 function createInitialState() {
   return { course: null, boats: [], speedMultiplier: 1 };
 }
@@ -174,11 +147,6 @@ async function runTick() {
       continue;
     }
     let wind = boat.wind;
-    try {
-      wind = (await windAt(boat.latitude, boat.longitude)) ?? wind;
-    } catch (error) {
-      console.error("Wind cache unavailable.", error.message);
-    }
     if (!wind) {
       next.push(boat);
       continue;
@@ -307,6 +275,29 @@ async function createBoat(body) {
   return { status: 201, body: boat };
 }
 
+function readObservedWind(body) {
+  const speed = Number(body?.speed);
+  const direction = Number(body?.direction);
+  if (!Number.isFinite(speed) || speed < 0 || speed > 150) return null;
+  if (!Number.isFinite(direction)) return null;
+  try {
+    return { speed, direction: normalizeHeading(direction) };
+  } catch {
+    return null;
+  }
+}
+
+function setObservedWind(name, body) {
+  const wind = readObservedWind(body);
+  if (!wind) return { status: 400, body: { error: "wind speed and direction are required" } };
+  const index = state.boats.findIndex((boat) => boat.name === name);
+  if (index === -1) return { status: 404, body: { error: "boat not found" } };
+  const boat = state.boats[index];
+  state.boats[index] = boat.status === "finished" ? { ...boat, speed: 0, wind } : withWind(boat, polars[boat.polar], wind, state.speedMultiplier);
+  saveState();
+  return { status: 200, body: state.boats[index] };
+}
+
 async function updateHeading(name, body) {
   const index = state.boats.findIndex((boat) => boat.name === name);
   if (index === -1) return { status: 404, body: { error: "boat not found" } };
@@ -317,14 +308,7 @@ async function updateHeading(name, body) {
     return { status: 400, body: { error: "heading must be a number" } };
   }
   const boat = { ...state.boats[index], heading };
-  let wind = boat.wind;
-  if (boat.status !== "finished") {
-    try {
-      wind = (await windAt(boat.latitude, boat.longitude)) ?? wind;
-    } catch (error) {
-      console.error("Wind cache unavailable.", error.message);
-    }
-  }
+  const wind = boat.wind;
   state.boats[index] = wind && boat.status !== "finished" ? withWind(boat, polars[boat.polar], wind, state.speedMultiplier) : boat;
   saveState();
   return { status: 200, body: state.boats[index] };
@@ -351,8 +335,12 @@ function deleteBoat(name) {
 }
 
 async function handleApi(req, res, url) {
+  if (req.method === "GET" && url.pathname === "/api/polars") {
+    sendJson(res, 200, polars);
+    return;
+  }
+
   if (req.method === "GET" && url.pathname === "/api/state") {
-    await enqueue(() => refreshSpeeds());
     sendJson(res, 200, publicState());
     return;
   }
@@ -398,6 +386,15 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && url.pathname === "/api/boats") {
     const body = await readJson(req);
     const result = await enqueue(() => createBoat(body));
+    sendJson(res, result.status, result.body);
+    return;
+  }
+
+  const windMatch = url.pathname.match(/^\/api\/boats\/([^/]+)\/wind$/);
+  if (windMatch && req.method === "PUT") {
+    const name = decodeURIComponent(windMatch[1]);
+    const body = await readJson(req);
+    const result = await enqueue(() => setObservedWind(name, body));
     sendJson(res, result.status, result.body);
     return;
   }
