@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { dirname, extname, join, normalize, sep } from "node:path";
@@ -7,12 +7,11 @@ import { distanceNm, normalizeHeading } from "./lib/geo.js";
 import { loadPolars, POLAR_TYPES } from "./lib/polar.js";
 import { courseIsRunning, spawnPoint } from "./lib/race.js";
 import { STEP_MS, stepBoat, withWind } from "./lib/simulate.js";
-import { getCachedWind } from "./lib/wind.js";
+import { fetchWind } from "./lib/wind.js";
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(ROOT, "public");
 const STATE_PATH = join(ROOT, "data", "state.json");
-const WIND_CACHE_PATH = join(ROOT, "data", "wind-cache.json");
 const PORT = Number(process.env.PORT || 3000);
 const TICK_MS = Number.isFinite(Number(process.env.TICK_MS)) && Number(process.env.TICK_MS) >= 1000
   ? Number(process.env.TICK_MS)
@@ -126,12 +125,7 @@ async function fetchOpenMeteo(url, init) {
 }
 
 function windAt(latitude, longitude) {
-  return getCachedWind({
-    path: WIND_CACHE_PATH,
-    latitude,
-    longitude,
-    fetchImpl: fetchOpenMeteo,
-  });
+  return fetchWind(latitude, longitude, fetchOpenMeteo);
 }
 
 function createInitialState() {
@@ -215,7 +209,6 @@ function cleanRegata() {
   state.boats = [];
   state.course = null;
   saveState();
-  if (existsSync(WIND_CACHE_PATH)) unlinkSync(WIND_CACHE_PATH);
   return { status: 200, body: publicState() };
 }
 

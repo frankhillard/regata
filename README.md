@@ -24,7 +24,7 @@ docker run --rm -p 3000:3000 -v regata-data:/app/data regata
 
 Display a web page which contains a map displaying winds (taken from open-meteo server)
 The winds are displayed using Weather map layer
-Some wind data are stored and cached, and refreshed ervery 3 hours
+A new boat takes one forecast sample, then sails on the map arrows
 
 # boat
 
