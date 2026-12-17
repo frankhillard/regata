@@ -329,12 +329,17 @@ function renderCourse() {
   const running = course?.status === "Running";
   const run = document.querySelector("#run");
   run.disabled = !course;
-  run.setAttribute("aria-label", running ? "Pause" : "Run");
+  const action = running ? "pause" : "play";
+  run.setAttribute("aria-label", action);
+  run.title = action;
   run.innerHTML = running ? pauseIcon : playIcon;
   const hasCourse = Boolean(course);
+  run.hidden = !hasCourse;
+  document.querySelector("#fit").hidden = !hasCourse;
+  document.querySelector("#create-course").hidden = hasCourse;
+  document.querySelector("#clean").hidden = !hasCourse;
   document.querySelector("#speed").hidden = !hasCourse;
   document.querySelector("#new-course").hidden = hasCourse;
-  document.querySelector("#fit").disabled = !hasCourse;
   const points = document.querySelector("#course-points");
   if (placement) {
     points.textContent = `Start ${formatPoint(placement.start)} · Ends ${placement.ends.map(formatPoint).join(" · ") || "—"}`;

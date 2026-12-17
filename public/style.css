@@ -68,18 +68,14 @@ h1 {
 
 .title-actions {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   flex: none;
   gap: 2px;
 }
 
-.run-column {
-  display: flex;
-  flex-direction: column;
-}
-
 .title-actions #run,
 .title-actions #fit,
+.title-actions #create-course,
 .title-actions #clean {
   width: 34px;
   height: 34px;
@@ -90,6 +86,13 @@ h1 {
   background: transparent;
   color: #e7eef0;
   border: 0;
+}
+
+.title-actions #run[hidden],
+.title-actions #fit[hidden],
+.title-actions #create-course[hidden],
+.title-actions #clean[hidden] {
+  display: none;
 }
 
 .title-actions #clean {
@@ -121,6 +124,9 @@ h2 {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
 }
 
 .boat {
