@@ -2,4 +2,3 @@
 .nvmrc
 node_modules
 data/state.json
-data/wind-cache.json

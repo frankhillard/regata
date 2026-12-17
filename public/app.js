@@ -1021,7 +1021,7 @@ document.querySelector("#run").addEventListener("click", () => {
 });
 
 document.querySelector("#clean").addEventListener("click", async () => {
-  if (!window.confirm("Delete the course, all boats, and the saved wind?")) return;
+  if (!window.confirm("Delete the course and all boats?")) return;
   try {
     game = await request("/api/clean", { method: "POST" });
     selectedName = null;
