@@ -1,8 +1,9 @@
 # Regata
 ![](regata.png)
-This is a game poc for a sailboat race. I this regata boats moves depending on the wind. Once the boat has a direction the boat gain speed depending on wind (direction and power) and polar diagrams of boat.
+This is a game poc for a sailboat race. 
+Boats move depending on the wind. Once the boat has a direction the boat gain speed depending on wind (direction and power) and polar diagrams of boat.
 
-The wind is fetch from open-meteo servers
+The wind is fetched from open-meteo servers
 
 # Launch server
 
